@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#173d2c">
+<meta name="description" content="CPUと対戦するリバーシ。強さ3段階、ヒント、待った、対戦記録と称号つき。">
+<title>リバーシ道場 — Reversi Dojo</title>
+<style>
+:root{
+  --felt:#1b6b4a; --felt-deep:#14513a; --night:#173d2c; --paper:#f6f0df; --paper2:#efe5cb;
+  --ink:#25231b; --muted:#6b6455; --wood:#5b3a24; --brass:#b98a2f; --shu:#c73e2c; --line:#d8ccab;
+  --focus:#e8b13c; color-scheme:light;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--night);color:var(--ink);font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;line-height:1.6}
+button{font:inherit;touch-action:manipulation;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:var(--paper);padding:8px 12px;z-index:9}
+.wrap{max-width:1080px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;color:var(--paper);padding:6px 2px 16px}
+h1{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:clamp(28px,5vw,42px);margin:0;letter-spacing:.08em}
+header p{margin:0;color:#cfe0d2}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}
+.board-frame{background:linear-gradient(145deg,#6d472b,var(--wood));border-radius:16px;padding:clamp(10px,2.5vw,20px);box-shadow:0 18px 40px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)}
+.board{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;background:var(--felt-deep);border:2px solid #0d3524;border-radius:8px;padding:2px}
+.cell{position:relative;aspect-ratio:1;border:0;border-radius:4px;background:var(--felt);padding:0;min-height:44px}
+.cell:hover{background:#207a55}
+.cell.legal::after{content:"";position:absolute;inset:38%;border-radius:50%;background:rgba(246,240,223,.55)}
+.cell.hint{background:#2e8a5f;box-shadow:inset 0 0 0 3px var(--focus)}
+.cell.last{box-shadow:inset 0 0 0 3px rgba(232,177,60,.9)}
+.disc{position:absolute;inset:7%;border-radius:50%;box-shadow:0 3px 6px rgba(0,0,0,.4),inset 0 -3px 6px rgba(0,0,0,.25),inset 0 2px 3px rgba(255,255,255,.35)}
+.disc.black{background:radial-gradient(circle at 35% 30%,#4a4a44,#171713 70%)}
+.disc.white{background:radial-gradient(circle at 35% 30%,#ffffff,#d9d2bd 75%)}
+@keyframes flip{from{transform:scaleX(.1)}to{transform:scaleX(1)}}
+.disc.flipped{animation:flip .32s ease both}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 10px 28px rgba(0,0,0,.28)}
+.panel h2{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:19px;margin:0 0 10px;letter-spacing:.06em}
+.score{display:flex;gap:12px;margin-bottom:12px}
+.side{flex:1;background:var(--paper2);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+.side.active{border-color:var(--brass);box-shadow:inset 0 0 0 1px var(--brass)}
+.side .stone{display:inline-block;width:22px;height:22px;border-radius:50%;vertical-align:-5px;margin-right:6px;box-shadow:0 2px 4px rgba(0,0,0,.35)}
+.stone.black{background:radial-gradient(circle at 35% 30%,#4a4a44,#171713 70%)}
+.stone.white{background:radial-gradient(circle at 35% 30%,#fff,#d9d2bd 75%)}
+.side b{font-size:28px;font-variant-numeric:tabular-nums}
+.side small{display:block;color:var(--muted)}
+#status{min-height:3.2em;background:#fffaf0;border:1px dashed var(--brass);border-radius:12px;padding:10px 12px;margin:0 0 14px}
+.levels{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.levels button,.actions button{min-height:44px;border-radius:12px;border:1px solid var(--line);background:#fffaf0;color:var(--ink);padding:8px}
+.levels button[aria-pressed="true"]{background:var(--night);color:var(--paper);border-color:var(--night)}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.actions .primary{background:var(--shu);border-color:var(--shu);color:#fff;font-weight:700}
+button:disabled{opacity:.45;cursor:not-allowed}
+.records{margin-top:16px;border-top:1px solid var(--line);padding-top:12px;font-size:14px}
+.records table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.records td,.records th{padding:4px 2px;text-align:right}
+.records td:first-child,.records th:first-child{text-align:left}
+.title-badge{display:inline-block;background:var(--night);color:var(--paper);border-radius:999px;padding:2px 12px;font-weight:700}
+.note{color:#cfe0d2;font-size:14px;margin-top:14px}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(16px);background:var(--ink);color:var(--paper);padding:10px 18px;border-radius:999px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center}
+#toast.show{opacity:1;transform:translateX(-50%)}
+@media (max-width:860px){.layout{grid-template-columns:1fr}.cell{min-height:0}}
+@media (prefers-reduced-motion:reduce){.disc.flipped{animation:none}#toast{transition:none}}
+</style>
+</head>
+<body>
+<a class="skip" href="#board">盤面へ</a>
+<div class="wrap">
+<header><h1>リバーシ道場</h1><p>あなたは黒。相手の石をはさんで、盤を自分の色に染めていく。</p></header>
+<div class="layout">
+  <div class="board-frame"><div class="board" id="board" role="grid" aria-label="リバーシ盤"></div></div>
+  <section class="panel" aria-label="対局の操作と記録">
+    <div class="score">
+      <div class="side" id="sideBlack"><span class="stone black"></span><b id="countBlack">2</b><small>あなた（黒）</small></div>
+      <div class="side" id="sideWhite"><span class="stone white"></span><b id="countWhite">2</b><small>道場（白）</small></div>
+    </div>
+    <p id="status" aria-live="polite"></p>
+    <h2>相手の強さ</h2>
+    <div class="levels" id="levels">
+      <button type="button" data-level="1" aria-pressed="false">入門</button>
+      <button type="button" data-level="2" aria-pressed="true">中級</button>
+      <button type="button" data-level="3" aria-pressed="false">師範</button>
+    </div>
+    <div class="actions">
+      <button type="button" id="hintBtn">ヒントを見る</button>
+      <button type="button" id="undoBtn">待った（1手戻す）</button>
+      <button type="button" id="newBtn" class="primary">新しい対局</button>
+      <button type="button" id="copyBtn">結果をコピー</button>
+    </div>
+    <div class="records">
+      <h2>対戦記録 <span class="title-badge" id="titleBadge">見習い</span></h2>
+      <table>
+        <tr><th>相手</th><th>勝</th><th>負</th><th>分</th></tr>
+        <tr><td>入門</td><td id="w1">0</td><td id="l1">0</td><td id="d1">0</td></tr>
+        <tr><td>中級</td><td id="w2">0</td><td id="l2">0</td><td id="d2">0</td></tr>
+        <tr><td>師範</td><td id="w3">0</td><td id="l3">0</td><td id="d3">0</td></tr>
+      </table>
+      <p id="bestLine">最大の勝ち幅: まだありません</p>
+      <p>角を取ると、その石は二度と裏返りません。序盤は取りすぎず、置ける場所を広く保つのがコツです。矢印キーで盤面を移動できます。</p>
+    </div>
+  </section>
+</div>
+<p class="note">対局は自動で保存され、閉じても続きから打てます。師範は数手先まで読み、終盤は最後まで読み切ります。</p>
+</div>
+<div id="toast" role="status"></div>
+<script>
+"use strict";
+const DIRS=[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+const WEIGHTS=[120,-20,20,5,5,20,-20,120,-20,-40,-5,-5,-5,-5,-40,-20,20,-5,15,3,3,15,-5,20,5,-5,3,3,3,3,-5,5,5,-5,3,3,3,3,-5,5,20,-5,15,3,3,15,-5,20,-20,-40,-5,-5,-5,-5,-40,-20,120,-20,20,5,5,20,-20,120];
+const KEY="reversi-dojo-v1";
+const $=id=>document.getElementById(id);
+let board,turn,level=2,gameLevel=2,history=[],lastMove=-1,over=false,thinking=false,hintIdx=-1,flippedSet=new Set(),records=null,recorded=false;
+
+function initialBoard(){const b=new Array(64).fill(0);b[27]=-1;b[28]=1;b[35]=1;b[36]=-1;return b;}
+function flipsFor(b,idx,player){
+  if(b[idx]!==0)return[];
+  const x=idx%8,y=(idx/8)|0,out=[];
+  for(const[dx,dy]of DIRS){
+    const line=[];let cx=x+dx,cy=y+dy;
+    while(cx>=0&&cx<8&&cy>=0&&cy<8&&b[cy*8+cx]===-player){line.push(cy*8+cx);cx+=dx;cy+=dy;}
+    if(line.length&&cx>=0&&cx<8&&cy>=0&&cy<8&&b[cy*8+cx]===player)out.push(...line);
+  }
+  return out;
+}
+function legalMoves(b,player){const m=[];for(let i=0;i<64;i++){const f=flipsFor(b,i,player);if(f.length)m.push({idx:i,flips:f});}return m;}
+function applyMove(b,move,player){const nb=b.slice();nb[move.idx]=player;for(const i of move.flips)nb[i]=player;return nb;}
+function counts(b){let bl=0,wh=0;for(const v of b){if(v===1)bl++;else if(v===-1)wh++;}return{bl,wh};}
+function evaluate(b){ // white(CPU) perspective
+  let s=0,empties=0;
+  for(let i=0;i<64;i++){if(b[i]===-1)s+=WEIGHTS[i];else if(b[i]===1)s-=WEIGHTS[i];else empties++;}
+  const mob=legalMoves(b,-1).length-legalMoves(b,1).length;
+  s+=mob*6;
+  if(empties<=12){const c=counts(b);s+=(c.wh-c.bl)*4;}
+  return s;
+}
+function minimax(b,player,depth,alpha,beta){
+  const moves=legalMoves(b,player);
+  if(depth===0||(!moves.length&&!legalMoves(b,-player).length)){
+    const c=counts(b);
+    if(!moves.length&&!legalMoves(b,-player).length)return (c.wh-c.bl)*100;
+    return evaluate(b);
+  }
+  if(!moves.length)return minimax(b,-player,depth-1,alpha,beta);
+  if(player===-1){let best=-Infinity;for(const m of moves){best=Math.max(best,minimax(applyMove(b,m,player),1,depth-1,alpha,beta));alpha=Math.max(alpha,best);if(beta<=alpha)break;}return best;}
+  let best=Infinity;for(const m of moves){best=Math.min(best,minimax(applyMove(b,m,player),-1,depth-1,alpha,beta));beta=Math.min(beta,best);if(beta<=alpha)break;}return best;
+}
+function chooseCpuMove(b,lv){
+  const moves=legalMoves(b,-1);if(!moves.length)return null;
+  if(lv===1){
+    if(Math.random()<0.45)return moves[(Math.random()*moves.length)|0];
+    return moves.slice().sort((a,c)=>c.flips.length-a.flips.length)[0];
+  }
+  const empties=b.filter(v=>v===0).length;
+  const depth=lv===2?1:(empties<=10?empties:4);
+  let best=null,bestScore=-Infinity;
+  for(const m of moves){
+    const nb=applyMove(b,m,-1);
+    const score=depth<=1?evaluate(nb):minimax(nb,1,depth-1,-Infinity,Infinity);
+    if(score>bestScore){bestScore=score;best=m;}
+  }
+  return best;
+}
+function bestHint(b){
+  const moves=legalMoves(b,1);if(!moves.length)return -1;
+  let best=-1,bestScore=Infinity; // evaluate is white perspective; black minimises
+  for(const m of moves){const s=minimax(applyMove(b,m,1),-1,2,-Infinity,Infinity);if(s<bestScore){bestScore=s;best=m.idx;}}
+  return best;
+}
+function defaultRecords(){return{wins:{1:0,2:0,3:0},losses:{1:0,2:0,3:0},draws:{1:0,2:0,3:0},bestMargin:0};}
+function sanitizeRecords(r){
+  const d=defaultRecords();if(!r||typeof r!=="object")return d;
+  for(const k of["wins","losses","draws"])for(const lv of[1,2,3]){
+    const v=r[k]&&r[k][lv];d[k][lv]=Number.isInteger(v)&&v>=0&&v<100000?v:0;
+  }
+  d.bestMargin=Number.isInteger(r.bestMargin)&&r.bestMargin>=0&&r.bestMargin<=64?r.bestMargin:0;
+  return d;
+}
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify({board,turn,level,gameLevel,lastMove,over,recorded,records,history:history.slice(-70)}));}
+  catch(e){toast("保存できませんでした。ブラウザの空き容量を確認してください。");}
+}
+function load(){
+  records=defaultRecords();board=initialBoard();turn=1;
+  try{
+    const raw=localStorage.getItem(KEY);if(!raw)return;
+    const s=JSON.parse(raw);if(!s||typeof s!=="object")return;
+    records=sanitizeRecords(s.records);
+    if([1,2,3].includes(s.level))level=s.level; gameLevel=[1,2,3].includes(s.gameLevel)?s.gameLevel:level;
+    if(Array.isArray(s.board)&&s.board.length===64&&s.board.every(v=>[0,1,-1].includes(v))&&counts(s.board).bl+counts(s.board).wh>=4){
+      board=s.board.slice();turn=s.turn===-1?-1:1;lastMove=Number.isInteger(s.lastMove)?s.lastMove:-1;
+      over=s.over===true;recorded=s.recorded===true;
+      if(Array.isArray(s.history))history=s.history.filter(h=>Array.isArray(h)&&h.length===64&&h.every(v=>[0,1,-1].includes(v))).slice(-70);
+    }
+  }catch(e){/* broken data: start fresh */}
+}
+let toastTimer=0;
+function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2600);}
+function coord(idx){return "ABCDEFGH"[idx%8]+(((idx/8)|0)+1);}
+function titleFor(){
+  const total=records.wins[1]+records.wins[2]+records.wins[3];
+  if(records.wins[3]>=3)return"師範越え";
+  if(records.wins[3]>=1)return"師範に一勝";
+  if(total>=10)return"盤上の常連";
+  if(total>=5)return"角取り上手";
+  if(total>=1)return"初勝利の弟子";
+  return"見習い";
+}
+function render(statusText){
+  const el=$("board");el.innerHTML="";
+  const legal=(!over&&turn===1&&!thinking)?new Set(legalMoves(board,1).map(m=>m.idx)):new Set();
+  for(let i=0;i<64;i++){
+    const btn=document.createElement("button");btn.type="button";btn.className="cell";btn.dataset.idx=i;
+    btn.setAttribute("role","gridcell");
+    const name=coord(i)+(board[i]===1?" 黒":board[i]===-1?" 白":legal.has(i)?" 置けます":" 空き");
+    btn.setAttribute("aria-label",name);
+    if(legal.has(i))btn.classList.add("legal");
+    if(i===hintIdx)btn.classList.add("hint");
+    if(i===lastMove)btn.classList.add("last");
+    if(board[i]!==0){
+      const d=document.createElement("span");d.className="disc "+(board[i]===1?"black":"white");
+      if(flippedSet.has(i))d.classList.add("flipped");
+      btn.appendChild(d);
+    }
+    btn.addEventListener("click",()=>playerMove(i));
+    btn.addEventListener("keydown",ev=>{
+      const dx={ArrowLeft:-1,ArrowRight:1,ArrowUp:-8,ArrowDown:8}[ev.key];
+      if(dx!==undefined){ev.preventDefault();const n=i+dx;if(n>=0&&n<64&&Math.abs((n%8)-(i%8))<=1)el.children[n].focus();}
+    });
+    el.appendChild(btn);
+  }
+  const c=counts(board);
+  $("countBlack").textContent=c.bl;$("countWhite").textContent=c.wh;
+  $("sideBlack").classList.toggle("active",!over&&turn===1);
+  $("sideWhite").classList.toggle("active",!over&&turn===-1);
+  document.querySelectorAll("#levels button").forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.level)===level)));
+  $("undoBtn").disabled=thinking||history.length===0;
+  $("hintBtn").disabled=over||turn!==1||thinking;
+  for(const lv of[1,2,3]){$("w"+lv).textContent=records.wins[lv];$("l"+lv).textContent=records.losses[lv];$("d"+lv).textContent=records.draws[lv];}
+  $("titleBadge").textContent=titleFor();
+  $("bestLine").textContent=records.bestMargin>0?("最大の勝ち幅: "+records.bestMargin+"石差"):"最大の勝ち幅: まだありません";
+  if(statusText)$("status").textContent=statusText;
+}
+function finishIfNeeded(){
+  if(legalMoves(board,1).length||legalMoves(board,-1).length)return false;
+  over=true;const c=counts(board);
+  let msg;
+  if(c.bl>c.wh)msg="終局。"+c.bl+"対"+c.wh+"で、あなたの勝ちです。";
+  else if(c.wh>c.bl)msg="終局。"+c.bl+"対"+c.wh+"で、道場の勝ちです。角の取り合いを振り返ってみましょう。";
+  else msg="終局。"+c.bl+"対"+c.wh+"の引き分けです。";
+  if(!recorded){
+    recorded=true;
+    if(c.bl>c.wh){records.wins[gameLevel]++;records.bestMargin=Math.max(records.bestMargin,c.bl-c.wh);}
+    else if(c.wh>c.bl)records.losses[gameLevel]++;else records.draws[gameLevel]++;
+  }
+  render(msg);save();return true;
+}
+function doMove(move,player){
+  history.push(board.slice());
+  flippedSet=new Set(move.flips);
+  board=applyMove(board,move,player);lastMove=move.idx;hintIdx=-1;
+}
+function playerMove(idx){
+  if(over||thinking||turn!==1)return;
+  const flips=flipsFor(board,idx,1);
+  if(!flips.length){toast("そこには置けません。相手の石をはさめる場所を選んでください。");return;}
+  doMove({idx,flips},1);turn=-1;
+  if(finishIfNeeded())return;
+  if(!legalMoves(board,-1).length){turn=1;render("道場は置ける場所がなく、パスです。続けてあなたの番です。");save();return;}
+  render("あなたは"+coord(idx)+"に置きました。道場が考えています。");save();
+  cpuTurn();
+}
+function cpuTurn(){
+  thinking=true;render();
+  setTimeout(()=>{
+    thinking=false;
+    const move=chooseCpuMove(board,gameLevel);
+    if(!move){turn=1;render("道場はパスです。あなたの番です。");save();return;}
+    doMove(move,-1);turn=1;
+    if(finishIfNeeded())return;
+    if(!legalMoves(board,1).length){
+      turn=-1;render("道場は"+coord(move.idx)+"に置きました。あなたは置ける場所がなく、パスです。");save();
+      setTimeout(cpuTurn,650);return;
+    }
+    render("道場は"+coord(move.idx)+"に置き、"+move.flips.length+"枚返しました。あなたの番です。");
+    save();
+  },520);
+}
+function newGame(){
+  board=initialBoard();turn=1;gameLevel=level;history=[];lastMove=-1;over=false;recorded=false;hintIdx=-1;flippedSet=new Set();thinking=false;
+  render("新しい対局です。あなた（黒）から、点の付いた場所に置けます。");save();
+}
+$("newBtn").addEventListener("click",newGame);
+$("undoBtn").addEventListener("click",()=>{
+  if(thinking||!history.length)return;
+  // step back to before the player's last move (usually two plies)
+  let steps=history.length>=2?2:1;
+  if(over)steps=history.length>=2?2:1;
+  let target=null;
+  for(let i=0;i<steps;i++)target=history.pop();
+  if(target)board=target;
+  turn=1;over=false;lastMove=-1;hintIdx=-1;flippedSet=new Set();
+  render("待った、で一手戻しました。あなたの番です。");save();
+});
+$("hintBtn").addEventListener("click",()=>{
+  if(over||turn!==1||thinking)return;
+  hintIdx=bestHint(board);
+  render(hintIdx>=0?("ヒント: "+coord(hintIdx)+"が有力です。数手先まで読んだ一手です。"):"置ける場所がありません。");
+});
+document.querySelectorAll("#levels button").forEach(b=>b.addEventListener("click",()=>{
+  level=Number(b.dataset.level);
+  toast("相手の強さを「"+b.textContent+"」にしました。次の対局から記録もその相手につきます。");
+  render();save();
+}));
+$("copyBtn").addEventListener("click",async()=>{
+  const c=counts(board);
+  const text="リバーシ道場: 黒"+c.bl+" - 白"+c.wh+(over?(c.bl>c.wh?"（勝ち）":c.wh>c.bl?"（負け）":"（引き分け）"):"（対局中）")+" 相手:"+["","入門","中級","師範"][gameLevel]+" 称号:"+titleFor();
+  try{await navigator.clipboard.writeText(text);toast("結果をコピーしました。");}
+  catch(e){toast("コピーできませんでした: "+text);}
+});
+load();
+render(over?"前回の対局は終局しています。新しい対局を始めましょう。":"続きから再開しました。あなたの番です。点の付いた場所に置けます。");
+if(!over&&turn===-1)cpuTurn();
+</script>
+</body>
+</html>
