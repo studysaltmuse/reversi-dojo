@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#173d2c">
-<meta name="description" content="CPUと対戦するリバーシ。強さ3段階、ヒント、待った、対戦記録と称号つき。">
+<meta name="description" content="CPUと対戦するリバーシ。強さ3段階、理由つきヒント、棋譜、待った、対戦記録と称号つき。">
 <title>リバーシ道場 — Reversi Dojo</title>
 <style>
 :root{
@@ -57,9 +57,11 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .records td:first-child,.records th:first-child{text-align:left}
 .title-badge{display:inline-block;background:var(--night);color:var(--paper);border-radius:999px;padding:2px 12px;font-weight:700}
 .note{color:#cfe0d2;font-size:14px;margin-top:14px}
+.kifu{max-height:132px;overflow:auto;background:#fffaf0;border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-variant-numeric:tabular-nums;font-size:14px}
+.kifu .row{display:flex;gap:10px;padding:1px 0}.kifu .no{color:var(--muted);min-width:2.2em;text-align:right}.kifu .mv{min-width:3.6em}.kifu .mv.last{font-weight:700;color:var(--shu)}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(16px);background:var(--ink);color:var(--paper);padding:10px 18px;border-radius:999px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;text-align:center}
 #toast.show{opacity:1;transform:translateX(-50%)}
-@media (max-width:860px){.layout{grid-template-columns:1fr}.cell{min-height:0}}
+@media (max-width:860px){.layout{grid-template-columns:1fr}.cell{min-height:0}.wrap{padding:14px 8px 32px}.board-frame{padding:8px}}
 @media (prefers-reduced-motion:reduce){.disc.flipped{animation:none}#toast{transition:none}}
 </style>
 </head>
@@ -83,7 +85,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
     </div>
     <div class="actions">
       <button type="button" id="hintBtn">ヒントを見る</button>
-      <button type="button" id="undoBtn">待った（1手戻す）</button>
+      <button type="button" id="undoBtn">待った（自分の番へ）</button>
       <button type="button" id="newBtn" class="primary">新しい対局</button>
       <button type="button" id="copyBtn">結果をコピー</button>
     </div>
@@ -96,6 +98,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
         <tr><td>師範</td><td id="w3">0</td><td id="l3">0</td><td id="d3">0</td></tr>
       </table>
       <p id="bestLine">最大の勝ち幅: まだありません</p>
+      <h2>棋譜</h2>
+      <div class="kifu" id="kifu" aria-label="棋譜">まだ手がありません</div>
       <p>角を取ると、その石は二度と裏返りません。序盤は取りすぎず、置ける場所を広く保つのがコツです。矢印キーで盤面を移動できます。</p>
     </div>
   </section>
@@ -109,7 +113,7 @@ const DIRS=[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
 const WEIGHTS=[120,-20,20,5,5,20,-20,120,-20,-40,-5,-5,-5,-5,-40,-20,20,-5,15,3,3,15,-5,20,5,-5,3,3,3,3,-5,5,5,-5,3,3,3,3,-5,5,20,-5,15,3,3,15,-5,20,-20,-40,-5,-5,-5,-5,-40,-20,120,-20,20,5,5,20,-20,120];
 const KEY="reversi-dojo-v1";
 const $=id=>document.getElementById(id);
-let board,turn,level=2,gameLevel=2,history=[],lastMove=-1,over=false,thinking=false,hintIdx=-1,flippedSet=new Set(),records=null,recorded=false;
+let board,turn,level=2,gameLevel=2,history=[],moves=[],lastMove=-1,over=false,thinking=false,hintIdx=-1,flippedSet=new Set(),records=null,recorded=false,recordInfo=null,cpuTimer=0,generation=0;
 
 function initialBoard(){const b=new Array(64).fill(0);b[27]=-1;b[28]=1;b[35]=1;b[36]=-1;return b;}
 function flipsFor(b,idx,player){
@@ -176,7 +180,7 @@ function sanitizeRecords(r){
   return d;
 }
 function save(){
-  try{localStorage.setItem(KEY,JSON.stringify({board,turn,level,gameLevel,lastMove,over,recorded,records,history:history.slice(-70)}));}
+  try{localStorage.setItem(KEY,JSON.stringify({board,turn,level,gameLevel,lastMove,over,recorded,recordInfo,records,moves,history:history.slice(-70)}));}
   catch(e){toast("保存できませんでした。ブラウザの空き容量を確認してください。");}
 }
 function load(){
@@ -187,9 +191,21 @@ function load(){
     records=sanitizeRecords(s.records);
     if([1,2,3].includes(s.level))level=s.level; gameLevel=[1,2,3].includes(s.gameLevel)?s.gameLevel:level;
     if(Array.isArray(s.board)&&s.board.length===64&&s.board.every(v=>[0,1,-1].includes(v))&&counts(s.board).bl+counts(s.board).wh>=4){
-      board=s.board.slice();turn=s.turn===-1?-1:1;lastMove=Number.isInteger(s.lastMove)?s.lastMove:-1;
+      board=s.board.slice();turn=s.turn===-1?-1:1;
+      lastMove=Number.isInteger(s.lastMove)&&s.lastMove>=-1&&s.lastMove<64?s.lastMove:-1;
       over=s.over===true;recorded=s.recorded===true;
-      if(Array.isArray(s.history))history=s.history.filter(h=>Array.isArray(h)&&h.length===64&&h.every(v=>[0,1,-1].includes(v))).slice(-70);
+      if(recorded&&s.recordInfo&&[1,2,3].includes(s.recordInfo.level)&&["win","loss","draw"].includes(s.recordInfo.outcome)
+        &&Number.isInteger(s.recordInfo.prevBest)&&s.recordInfo.prevBest>=0&&s.recordInfo.prevBest<=64)recordInfo=s.recordInfo;
+      if(Array.isArray(s.moves))moves=s.moves.filter(m=>m&&[1,-1].includes(m.p)&&Number.isInteger(m.idx)&&m.idx>=-1&&m.idx<64).slice(0,80);
+      if(Array.isArray(s.history))history=s.history.map((h,i)=>{
+        if(Array.isArray(h)&&h.length===64&&h.every(v=>[0,1,-1].includes(v)))
+          return{board:h.slice(),turn:i%2===0?1:-1,lastMove:-1,movesLen:Math.min(i,moves.length)}; // 旧形式
+        if(h&&Array.isArray(h.board)&&h.board.length===64&&h.board.every(v=>[0,1,-1].includes(v)))
+          return{board:h.board.slice(),turn:h.turn===-1?-1:1,
+            lastMove:Number.isInteger(h.lastMove)&&h.lastMove>=-1&&h.lastMove<64?h.lastMove:-1,
+            movesLen:Number.isInteger(h.movesLen)?Math.max(0,Math.min(h.movesLen,moves.length)):0};
+        return null;
+      }).filter(Boolean).slice(-70);
     }
   }catch(e){/* broken data: start fresh */}
 }
@@ -238,7 +254,19 @@ function render(statusText){
   for(const lv of[1,2,3]){$("w"+lv).textContent=records.wins[lv];$("l"+lv).textContent=records.losses[lv];$("d"+lv).textContent=records.draws[lv];}
   $("titleBadge").textContent=titleFor();
   $("bestLine").textContent=records.bestMargin>0?("最大の勝ち幅: "+records.bestMargin+"石差"):"最大の勝ち幅: まだありません";
+  renderKifu();
   if(statusText)$("status").textContent=statusText;
+}
+function renderKifu(){
+  const el=$("kifu");
+  if(!moves.length){el.textContent="まだ手がありません";return;}
+  let html="",no=0;
+  for(let i=0;i<moves.length;i+=2){
+    no++;
+    const cell=j=>j<moves.length?('<span class="mv'+(j===moves.length-1?" last":"")+'">'+(moves[j].idx<0?"パス":coord(moves[j].idx))+"</span>"):"";
+    html+='<div class="row"><span class="no">'+no+'.</span>'+cell(i)+cell(i+1)+"</div>";
+  }
+  el.innerHTML=html;el.scrollTop=el.scrollHeight;
 }
 function finishIfNeeded(){
   if(legalMoves(board,1).length||legalMoves(board,-1).length)return false;
@@ -249,62 +277,83 @@ function finishIfNeeded(){
   else msg="終局。"+c.bl+"対"+c.wh+"の引き分けです。";
   if(!recorded){
     recorded=true;
-    if(c.bl>c.wh){records.wins[gameLevel]++;records.bestMargin=Math.max(records.bestMargin,c.bl-c.wh);}
-    else if(c.wh>c.bl)records.losses[gameLevel]++;else records.draws[gameLevel]++;
+    const prevBest=records.bestMargin;
+    const outcome=c.bl>c.wh?"win":c.wh>c.bl?"loss":"draw";
+    recordInfo={level:gameLevel,outcome,prevBest};
+    if(outcome==="win"){records.wins[gameLevel]++;records.bestMargin=Math.max(records.bestMargin,c.bl-c.wh);}
+    else if(outcome==="loss")records.losses[gameLevel]++;else records.draws[gameLevel]++;
   }
   render(msg);save();return true;
 }
 function doMove(move,player){
-  history.push(board.slice());
+  history.push({board:board.slice(),turn:player,lastMove,movesLen:moves.length});
   flippedSet=new Set(move.flips);
   board=applyMove(board,move,player);lastMove=move.idx;hintIdx=-1;
+  moves.push({p:player,idx:move.idx});
 }
+function notePass(player){moves.push({p:player,idx:-1});}
 function playerMove(idx){
   if(over||thinking||turn!==1)return;
   const flips=flipsFor(board,idx,1);
   if(!flips.length){toast("そこには置けません。相手の石をはさめる場所を選んでください。");return;}
   doMove({idx,flips},1);turn=-1;
   if(finishIfNeeded())return;
-  if(!legalMoves(board,-1).length){turn=1;render("道場は置ける場所がなく、パスです。続けてあなたの番です。");save();return;}
+  if(!legalMoves(board,-1).length){notePass(-1);turn=1;render("道場は置ける場所がなく、パスです。続けてあなたの番です。");save();return;}
   render("あなたは"+coord(idx)+"に置きました。道場が考えています。");save();
   cpuTurn();
 }
 function cpuTurn(){
   thinking=true;render();
-  setTimeout(()=>{
+  const gen=generation;
+  clearTimeout(cpuTimer);
+  cpuTimer=setTimeout(()=>{
+    if(gen!==generation)return; // 新しい対局が始まっていたら古い手は打たない
     thinking=false;
     const move=chooseCpuMove(board,gameLevel);
-    if(!move){turn=1;render("道場はパスです。あなたの番です。");save();return;}
+    if(!move){notePass(-1);turn=1;render("道場はパスです。あなたの番です。");save();return;}
     doMove(move,-1);turn=1;
     if(finishIfNeeded())return;
     if(!legalMoves(board,1).length){
-      turn=-1;render("道場は"+coord(move.idx)+"に置きました。あなたは置ける場所がなく、パスです。");save();
-      setTimeout(cpuTurn,650);return;
+      notePass(1);turn=-1;render("道場は"+coord(move.idx)+"に置きました。あなたは置ける場所がなく、パスです。");save();
+      cpuTimer=setTimeout(()=>{if(gen===generation)cpuTurn();},650);return;
     }
     render("道場は"+coord(move.idx)+"に置き、"+move.flips.length+"枚返しました。あなたの番です。");
     save();
   },520);
 }
 function newGame(){
-  board=initialBoard();turn=1;gameLevel=level;history=[];lastMove=-1;over=false;recorded=false;hintIdx=-1;flippedSet=new Set();thinking=false;
+  generation++;clearTimeout(cpuTimer);
+  board=initialBoard();turn=1;gameLevel=level;history=[];moves=[];lastMove=-1;over=false;recorded=false;recordInfo=null;hintIdx=-1;flippedSet=new Set();thinking=false;
   render("新しい対局です。あなた（黒）から、点の付いた場所に置けます。");save();
 }
 $("newBtn").addEventListener("click",newGame);
 $("undoBtn").addEventListener("click",()=>{
   if(thinking||!history.length)return;
-  // step back to before the player's last move (usually two plies)
-  let steps=history.length>=2?2:1;
-  if(over)steps=history.length>=2?2:1;
-  let target=null;
-  for(let i=0;i<steps;i++)target=history.pop();
-  if(target)board=target;
-  turn=1;over=false;lastMove=-1;hintIdx=-1;flippedSet=new Set();
-  render("待った、で一手戻しました。あなたの番です。");save();
+  if(over&&recorded&&recordInfo){ // 終局後の待ったは記録も巻き戻す
+    const k=recordInfo.outcome==="win"?"wins":recordInfo.outcome==="loss"?"losses":"draws";
+    records[k][recordInfo.level]=Math.max(0,records[k][recordInfo.level]-1);
+    records.bestMargin=recordInfo.prevBest;
+    recorded=false;recordInfo=null;
+  }
+  // パスが絡んでも、自分の番だった局面まで戻る
+  let snap=null;
+  while(history.length){snap=history.pop();if(snap.turn===1)break;}
+  if(snap){board=snap.board.slice();lastMove=snap.lastMove;moves=moves.slice(0,snap.movesLen);}
+  turn=1;over=false;hintIdx=-1;flippedSet=new Set();
+  if(!legalMoves(board,1).length&&legalMoves(board,-1).length){
+    notePass(1);turn=-1;render("待った、で戻しました。置ける場所がないのでパスし、道場の番です。");save();cpuTurn();return;
+  }
+  render("待った、で自分の番まで戻しました。");save();
 });
 $("hintBtn").addEventListener("click",()=>{
   if(over||turn!==1||thinking)return;
   hintIdx=bestHint(board);
-  render(hintIdx>=0?("ヒント: "+coord(hintIdx)+"が有力です。数手先まで読んだ一手です。"):"置ける場所がありません。");
+  if(hintIdx<0){render("置ける場所がありません。");return;}
+  const flips=flipsFor(board,hintIdx,1);
+  const after=applyMove(board,{idx:hintIdx,flips},1);
+  const opp=legalMoves(after,-1).length;
+  const corner=[0,7,56,63].includes(hintIdx);
+  render("ヒント: "+coord(hintIdx)+"が有力です。"+(corner?"角は二度と裏返りません。":flips.length+"枚返せて、")+"置いたあと相手の選択肢は"+opp+"か所です。");
 });
 document.querySelectorAll("#levels button").forEach(b=>b.addEventListener("click",()=>{
   level=Number(b.dataset.level);
@@ -313,13 +362,19 @@ document.querySelectorAll("#levels button").forEach(b=>b.addEventListener("click
 }));
 $("copyBtn").addEventListener("click",async()=>{
   const c=counts(board);
-  const text="リバーシ道場: 黒"+c.bl+" - 白"+c.wh+(over?(c.bl>c.wh?"（勝ち）":c.wh>c.bl?"（負け）":"（引き分け）"):"（対局中）")+" 相手:"+["","入門","中級","師範"][gameLevel]+" 称号:"+titleFor();
+  const kifu=moves.map((m,i)=>(i%2===0?((i/2+1)+". "):"")+(m.idx<0?"パス":coord(m.idx))).join(" ");
+  const text="リバーシ道場: 黒"+c.bl+" - 白"+c.wh+(over?(c.bl>c.wh?"（勝ち）":c.wh>c.bl?"（負け）":"（引き分け）"):"（対局中）")+" 相手:"+["","入門","中級","師範"][gameLevel]+" 称号:"+titleFor()+(kifu?"\n棋譜: "+kifu:"");
   try{await navigator.clipboard.writeText(text);toast("結果をコピーしました。");}
   catch(e){toast("コピーできませんでした: "+text);}
 });
 load();
-render(over?"前回の対局は終局しています。新しい対局を始めましょう。":"続きから再開しました。あなたの番です。点の付いた場所に置けます。");
-if(!over&&turn===-1)cpuTurn();
+if(!over&&!legalMoves(board,1).length&&!legalMoves(board,-1).length)finishIfNeeded();
+else if(!over&&turn===1&&!legalMoves(board,1).length&&legalMoves(board,-1).length){
+  notePass(1);turn=-1;render("続きから再開しました。置ける場所がないのでパスし、道場の番です。");save();cpuTurn();
+}else{
+  render(over?"前回の対局は終局しています。新しい対局を始めましょう。":turn===-1?"続きから再開しました。道場が考えています。":"続きから再開しました。あなたの番です。点の付いた場所に置けます。");
+  if(!over&&turn===-1)cpuTurn();
+}
 </script>
 </body>
 </html>
